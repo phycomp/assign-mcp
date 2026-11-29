@@ -44,9 +44,11 @@ create_task(target_type="channel", target_id=<channel_id>, title=<title>)
 ```
 
 - Returns `taskId` — save it for subsequent sends.
-- The task becomes active immediately.
+- The task becomes the **active selection** immediately, but **the bot does NOT start working**. `create_task` alone leaves the bot `idle` forever.
 
-### 3. Send kickoff message
+**CRITICAL — create_task does NOT trigger work.** Creating a task only creates an empty thread. You MUST send a message (step 3) to make the bot start. "Active task" ≠ "working". Skipping step 3 is the #1 failure: "I assigned a task but can't get any result."
+
+### 3. Send kickoff message (REQUIRED trigger)
 
 **To a bot:**
 ```
@@ -61,6 +63,7 @@ send_channel_message(channel_id=<id>, task_id=<taskId>, text=<instruction>, ment
 - Use `@name` in text to direct specific bots.
 - Use `mentions` array to disambiguate shared names.
 - `send_id` (optional, 16-80 chars) for idempotency — resending with same id returns first receipt.
+- **Verify the trigger landed**: after sending, check `list_bots`/`list_channels` — `busy == true` / `activity == "working"`. If still `idle`, the bot was NOT triggered; re-send before expecting results.
 
 ### 4. Track progress
 
@@ -81,7 +84,8 @@ Check `busy`, `activity`, `waitingForTeammates` to know if work is in progress.
 
 ## Gotchas
 
-- **Task creation auto-activates** — the new task becomes the bot's active task. If the bot was busy on another task, switch back with `switch_task` when done.
+- **Task creation auto-activates as SELECTION, not work** — the new task becomes the bot's active task, but the bot stays `idle` until you send a message. Activation ≠ execution. If the bot was busy on another task, switch back with `switch_task` when done.
+- **Never stop after create_task** — "assign + retrieve result" is a mandatory closed loop: create_task → send_bot_message/send_channel_message → wait/poll → read the result. Stopping after create_task yields no output forever.
 - **Channel default responder** — check `defaultResponder` (kind: everyone/mentions/member). With `mentions`, only @-mentioned bots respond. **Important**: use specific bot names (e.g., `@CEO`, `@MarketSales`), not `@all` — `@all` may not trigger responses. The `mentions` array is for **disambiguation** (when multiple bots share a name), not for specifying recipients.
 - **Busy channels can't switch** — `switch_task` on a busy channel will fail. Wait or interrupt first.
 - **Idempotent sends** — use `send_id` to avoid duplicate messages on retry.
@@ -145,6 +149,8 @@ interrupt_conversation(target_type="bot", target_id=<bot_id>, task_id=<taskId>)
 
 ## Anti-Patterns
 
+- ❌ **Never call only `create_task` and stop** — the bot stays `idle`, no result can ever be retrieved. Always send a message to trigger it, then wait and read the output.
+- ❌ Don't treat "wait / retrieve result" as optional — when the user says "取回成果 / take back the result", waiting + reading the reply/file IS part of assignment.
 - ❌ Don't send a message without creating a task first (use default task only for simple queries).
 - ❌ Don't forget to include `task_id` in send — otherwise it goes to the bot's currently active task, which may not be the one you just created.
 - ❌ Don't assume all bots in a channel will respond — check `defaultResponder` and use `mentions`.
